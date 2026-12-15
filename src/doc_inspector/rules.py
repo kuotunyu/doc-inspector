@@ -323,8 +323,37 @@ def run_amount_rules(extraction: DocumentExtraction) -> list[RuleResult]:
     """Validate amount syntax and preset-specific arithmetic consistency."""
 
     if isinstance(extraction, SubsidyApplication):
-        return _subsidy_amount_rules(extraction)
-    return _receipt_amount_rules(extraction)
+        checks = _subsidy_amount_rules(extraction)
+        totals = [
+            ("requested_amount", extraction.requested_amount, "申請金額"),
+            ("declared_total", extraction.declared_total, "申報總額"),
+        ]
+    else:
+        checks = _receipt_amount_rules(extraction)
+        totals = [
+            ("subtotal", extraction.subtotal, "小計"),
+            ("total", extraction.total, "總計|合計|總額"),
+        ]
+
+    # An exact location only establishes where the quote appeared.
+    for path, field, labels in totals:
+        if not field.value or not field.evidence_text:
+            continue
+        quote = unicodedata.normalize("NFKC", field.evidence_text).strip()
+        match = re.fullmatch(rf"(?:{labels})\s*:?\s*(.+)", quote)
+        if not match or re.search(r"\d\s+\d", match[1]):
+            continue
+        try:
+            extracted = parse_amount(field.value)
+            quoted = parse_amount(match[1])
+        except ValueError:
+            continue
+        if abs(extracted - quoted) > AMOUNT_TOLERANCE:
+            checks.append(_result(
+                "amount.evidence_conflict", "yellow",
+                f"{path} 的金額與所引原文不一致，請人工核對原始文件。", path,
+            ))
+    return checks
 
 
 def aggregate_review(checks: list[RuleResult]) -> ReviewReport:

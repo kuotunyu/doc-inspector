@@ -92,3 +92,27 @@ def test_inspect_multipage_pdf_passes_all_pages_to_extractor(tmp_path: Path) -> 
     assert extractor.received_document is not None
     assert [page.page_number for page in extractor.received_document.pages] == [1, 2]
     assert bundle.provider == "openai"
+
+
+def test_verified_pdf_quote_still_flags_misread_total(tmp_path: Path) -> None:
+    path = tmp_path / "synthetic-receipt.pdf"
+    quote = "總計：1,200 元"
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        writer = pymupdf.TextWriter(page.rect)
+        writer.append((72, 140), quote, font=pymupdf.Font("china-t"), fontsize=14)
+        writer.write_text(page)
+        pdf.save(path)
+
+    for value, conflict in (("200", True), ("1200", False)):
+        receipt = Receipt(total=LocatedValue(value=value, page_number=1, evidence_text=quote))
+        bundle = _inspect_document(
+            path, "receipt", "gemini", settings=offline_settings(), extractor=FakeExtractor(receipt)
+        ).bundle
+        assert bundle.provenance is not None
+        total = next(field for field in bundle.provenance.fields if field.field_path == "total")
+        assert total.verification_status == "verified"
+        assert any(
+            check.rule_id == "amount.evidence_conflict" and check.level == "yellow"
+            for check in bundle.review_report.checks
+        ) is conflict
