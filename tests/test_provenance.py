@@ -518,3 +518,15 @@ class TestBackwardCompatibility:
 
         assert restored.provenance is not None
         assert restored.provenance == bundle.provenance
+
+
+def test_verified_quote_location_does_not_certify_the_extracted_amount():
+    quote = "總計：1,200 元"
+    document = layer(text_page(1, quote))
+    located = LocatedValue(value="200", page_number=1, evidence_text=quote)
+    assert resolve(located, document).verification_status == "verified"
+    report = inspect_extraction(Receipt(total=located))
+    assert any(
+        check.rule_id == "amount.evidence_conflict" and check.level == "yellow"
+        for check in report.checks
+    )
