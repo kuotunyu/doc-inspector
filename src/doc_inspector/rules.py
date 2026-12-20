@@ -331,8 +331,8 @@ def run_amount_rules(extraction: DocumentExtraction) -> list[RuleResult]:
     else:
         checks = _receipt_amount_rules(extraction)
         totals = [
-            ("subtotal", extraction.subtotal, "小計"),
-            ("total", extraction.total, "總計|合計|總額"),
+            ("subtotal", extraction.subtotal, r"小計|(?i:sub[ \t]?total)(?=[: \t])"),
+            ("total", extraction.total, r"總計|合計|總額|(?i:(?:grand[ \t]+)?total)(?=[: \t])"),
         ]
 
     # An exact location only establishes where the quote appeared.
