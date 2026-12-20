@@ -8,6 +8,9 @@ from doc_inspector.schemas import LocatedValue, Receipt, SubsidyApplication
 @pytest.mark.parametrize(
     "model,field,label",
     [(Receipt, "total", "總計"), (Receipt, "subtotal", "小計"),
+     (Receipt, "total", "Total"), (Receipt, "total", "GRAND TOTAL"),
+     (Receipt, "total", "Ｔｏｔａｌ"), (Receipt, "subtotal", "Subtotal"),
+     (Receipt, "subtotal", "sub total"),
      (SubsidyApplication, "declared_total", "申報總額"),
      (SubsidyApplication, "requested_amount", "申請金額")],
 )
@@ -23,6 +26,8 @@ def test_conflicting_quote_needs_manual_review(model, field, label):
 
 @pytest.mark.parametrize("text", [
     "總計：ＮＴ＄１，２００ 元", "合計 1200.00", "小計：200", "單價 200 數量 6",
+    "Total: 1200", "Subtotal: 1250", "Tax Total: 1250", "Total due: 1250",
+    "Total: 1250 1200", "Total: 1250 USD 15", "Total1250",
     "總計：1,200 折扣 100", "總計：1,2OO", "", None,
 ])
 def test_equivalent_or_inconclusive_quotes_are_not_conflicts(text):
