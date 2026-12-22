@@ -2940,4 +2940,6 @@ def launch() -> None:
         max_threads=4,
         state_session_capacity=200,
         enable_monitoring=False,
+        # Gradio 預設會在瀏覽器保存執行紀錄，上傳的文件不應留在那裡。
+        run_history=False,
     )

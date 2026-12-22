@@ -318,6 +318,7 @@ def test_launch_applies_public_resource_limits(
     assert launch_kwargs["max_threads"] == 4
     assert launch_kwargs["state_session_capacity"] == 200
     assert launch_kwargs["enable_monitoring"] is False
+    assert launch_kwargs["run_history"] is False
     assert launch_kwargs["theme"] is ui_module.CIVIC_THEME
     assert "allowed_paths" not in launch_kwargs
 
