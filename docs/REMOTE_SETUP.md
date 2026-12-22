@@ -475,7 +475,7 @@ CI 不需要 secrets，也不會呼叫模型 API。
 - Push protection。
 - Private vulnerability reporting。
 
-`.github/dependabot.yml` 會每週檢查 uv、GitHub Actions 與 Docker 更新；安全更新仍以 GitHub 遠端設定為準。
+`.github/dependabot.yml` 在 Feature Freeze 期間以 `open-pull-requests-limit: 0` 停止例行更新 PR；安全更新仍以 GitHub 遠端設定為準。
 
 ### 設定 main branch 保護
 

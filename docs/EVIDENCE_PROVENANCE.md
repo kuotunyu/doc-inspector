@@ -237,7 +237,7 @@ y_norm = (rendered_rect.y - page.rect.y0) / page.rect.height * 1000
 - 多行證據的 bbox 是各行的**外接矩形聯集**，因此會把行與行之間的空白一起框起來。資料契約目前只允許一個矩形。
 - 部分比對只用最長共同子字串。同義改寫、欄位順序調換、以及跨越千分位／連字號的差異都不會被視為命中。
 - 頁面預覽會寫進 Gradio 受管快取（每 10 分鐘清除、關閉時清空）。這是顯示頁面影像不可避免的代價；預覽不會進入任何匯出檔。
-- 評估只在 Windows 上實跑過。PDF bytes 的重現性以 manifest 記錄的 PyMuPDF 版本為準；版本不同時，重現測試會明確 skip 而不是假裝通過。
+- 評估會在 Windows 與 Ubuntu 的 CI 重跑比對。PDF bytes 的重現性以 manifest 記錄的 PyMuPDF 版本與字型為準；不一致時，重現測試會直接失敗，不會跳過。
 
 ## 為什麼沒有換成通用 parser
 
