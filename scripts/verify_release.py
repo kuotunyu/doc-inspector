@@ -75,6 +75,7 @@ REMOTE_SETUP_MARKERS = (
     "--delete '*'",
     "不要再對 Space 使用 force push",
     "PUBLIC_MAX_REQUESTS_PER_HOUR=60",
+    "PUBLIC_MAX_REQUESTS_PER_DAY=200",
     "scripts/check_live_space.py",
     "私人驗收清單",
     "回復方式",
@@ -393,6 +394,7 @@ def build_release_report(root: Path = ROOT) -> dict[str, object]:
         marker
         for marker in (
             "PUBLIC_MAX_REQUESTS_PER_HOUR=60",
+            "PUBLIC_MAX_REQUESTS_PER_DAY=200",
             "USER appuser",
         )
         if marker not in dockerfile

@@ -5,6 +5,7 @@ import socket
 from types import SimpleNamespace
 
 import gradio as gr
+from gradio.route_utils import delete_files_created_by_app
 from PIL import Image
 import pytest
 
@@ -99,35 +100,6 @@ def test_callback_requires_explicit_cloud_consent(tmp_path: Path) -> None:
             inspector=fake_inspector,
             export_root=tmp_path,
         )
-
-
-def test_callback_checks_request_budget_before_calling_provider(tmp_path: Path) -> None:
-    provider_called = False
-
-    def guarded_inspector(
-        path: Path,
-        schema: str,
-        provider: str,
-    ) -> InspectionBundle:
-        nonlocal provider_called
-        provider_called = True
-        return fake_inspector(path, schema, provider)
-
-    def exhausted_guard() -> None:
-        raise ValueError("公開測試版目前已達每小時 60 次的共用上限。")
-
-    with pytest.raises(ValueError, match="共用上限"):
-        run_inspection_callback(
-            "sample.png",
-            "receipt",
-            "openai",
-            True,
-            inspector=guarded_inspector,
-            export_root=tmp_path,
-            request_guard=exhausted_guard,
-        )
-
-    assert provider_called is False
 
 
 def test_callback_returns_tables_and_downloads_without_absolute_source_path(tmp_path: Path) -> None:
@@ -296,21 +268,27 @@ def test_launch_applies_public_resource_limits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     launch_kwargs: dict[str, object] = {}
+    build_kwargs: dict[str, object] = {}
 
     class FakeApp:
         def launch(self, **kwargs: object) -> None:
             launch_kwargs.update(kwargs)
 
+    def fake_build_app(**kwargs: object) -> FakeApp:
+        build_kwargs.update(kwargs)
+        return FakeApp()
+
     settings = SimpleNamespace(
         gradio_server_port=7861,
         gradio_server_name="127.0.0.1",
         public_max_requests_per_hour=60,
+        public_max_requests_per_day=200,
         max_file_bytes=25 * 1024 * 1024,
     )
     monkeypatch.setenv("GRADIO_TEMP_DIR", str(tmp_path / "cache"))
     monkeypatch.setattr(ui_module, "load_settings", lambda: settings)
     monkeypatch.setattr(ui_module, "ensure_local_port_available", lambda *_: None)
-    monkeypatch.setattr(ui_module, "build_app", lambda **_: FakeApp())
+    monkeypatch.setattr(ui_module, "build_app", fake_build_app)
 
     ui_module.launch()
 
@@ -321,6 +299,11 @@ def test_launch_applies_public_resource_limits(
     assert launch_kwargs["run_history"] is False
     assert launch_kwargs["theme"] is ui_module.CIVIC_THEME
     assert "allowed_paths" not in launch_kwargs
+    inspector = build_kwargs["inspector"]
+    assert inspector.func is ui_module.inspect_document_detailed
+    limiter = inspector.keywords["request_guard"].__self__
+    assert limiter.max_requests == 60
+    assert limiter.max_requests_per_day == 200
 
 
 def test_civic_theme_keeps_light_and_dark_tokens_consistent() -> None:
@@ -497,6 +480,29 @@ def test_each_verification_status_reads_differently_and_never_looks_verified(
     assert (preview is not None) is has_preview
 
 
+def test_gradio_cleaner_removes_every_page_preview(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GRADIO_TEMP_DIR", str(tmp_path / "cache"))
+    root = prepare_gradio_temp_root()
+    source = render_provenance_demo_pdf(tmp_path / "subsidy_provenance.pdf")
+    app = build_app(inspector=provenance_inspector)
+    (run_inspection,) = [
+        event.fn for event in app.fns.values() if event.name == "run_from_interface"
+    ]
+
+    list(run_inspection(str(source), "subsidy_application", "gemini", True))
+    pages = sorted(path.name for path in root.rglob("page-*.png"))
+    assert pages == ["page-01.png", "page-02.png", "page-03.png"]
+
+    delete_files_created_by_app(app, 600)
+    assert len(list(root.rglob("page-*.png"))) == 3
+
+    delete_files_created_by_app(app, None)
+    assert list(root.rglob("page-*.png")) == []
+
+
 def test_only_trustworthy_locations_get_a_drawn_highlight(tmp_path: Path) -> None:
     *_, view, _selector, _detail, _preview = _run_provenance_demo(tmp_path)
 
@@ -575,6 +581,19 @@ def test_unknown_or_missing_selection_renders_a_safe_placeholder(tmp_path: Path)
 
         assert "尚未選擇欄位" in detail
         assert preview is None
+
+
+def test_expired_page_image_is_explained_instead_of_left_blank(tmp_path: Path) -> None:
+    *_, view, _selector, _detail, _preview = _run_provenance_demo(tmp_path)
+    for payload in view["previews"].values():
+        Path(payload["path"]).unlink()
+
+    detail, preview = select_provenance_field_callback(view, "program_name")
+
+    assert preview is None
+    assert "provenance-verified" in detail
+    assert "已經清除" in detail
+    assert "重新預檢" in detail
 
 
 def test_bundle_without_provenance_leaves_the_panel_empty(tmp_path: Path) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from functools import partial
 from hashlib import sha256
 from html import escape
 from io import BytesIO
@@ -1858,7 +1859,6 @@ _HIGHLIGHT_PADDING = 4
 _HIGHLIGHT_WIDTH = 4
 
 Inspector = Callable[[Path, SchemaName, ProviderName], InspectionBundle | InspectionArtifacts]
-RequestGuard = Callable[[], None]
 
 
 def gradio_temp_root() -> Path:
@@ -2312,7 +2312,7 @@ def _provenance_detail_html(
     preview_note = (
         ""
         if preview_available
-        else '<p class="provenance-warning">這個環境沒有保留頁面影像，因此只顯示文字結果。</p>'
+        else '<p class="provenance-warning">頁面影像沒有保留或已經清除，因此只顯示文字結果；需要時請重新預檢。</p>'
     )
     return (
         f'<div class="provenance-card provenance-{escape(status)}" role="status">'
@@ -2374,18 +2374,20 @@ def select_provenance_field_callback(
         else None
     )
     labels = view.get("labels") or {}
-    detail = _provenance_detail_html(
+    render_detail = partial(
+        _provenance_detail_html,
         field,
         value,
-        preview_available=bool(previews),
         field_label=labels.get(field_path) if isinstance(labels, dict) else None,
     )
+    detail = render_detail(preview_available=bool(previews))
     if preview is None:
         return detail, None
 
     preview_path = Path(str(preview["path"]))
     if not preview_path.is_file():
-        return detail, None
+        # Gradio 會定期清掉頁面影像；檔案不在時要說明，不能只留空白。
+        return render_detail(preview_available=False), None
     if field.bbox is None:
         return detail, str(preview_path)
 
@@ -2422,7 +2424,6 @@ def run_inspection_callback(
     *,
     inspector: Inspector = inspect_document_detailed,
     export_root: Path | None = None,
-    request_guard: RequestGuard | None = None,
 ) -> tuple[str, str, str, str, dict, str, str, dict, object, str, object]:
     """Service-layer callback kept independently testable without starting Gradio."""
 
@@ -2430,8 +2431,6 @@ def run_inspection_callback(
         raise ValueError("請先勾選雲端傳送告知，確認你了解文件會送至選定供應商。")
     if not file_path:
         raise ValueError("請先選擇圖片或 PDF。")
-    if request_guard is not None:
-        request_guard()
     artifacts = _as_artifacts(inspector(Path(file_path), schema, provider))
     bundle = artifacts.bundle
     root = export_root or gradio_temp_root()
@@ -2474,7 +2473,6 @@ def inspection_update_stream(
     *,
     inspector: Inspector = inspect_document_detailed,
     export_root: Path | None = None,
-    request_guard: RequestGuard | None = None,
 ) -> Iterator[tuple[object, ...]]:
     """Yield immediate, persistent UI feedback around one inspection request."""
 
@@ -2503,7 +2501,6 @@ def inspection_update_stream(
             consent,
             inspector=inspector,
             export_root=export_root,
-            request_guard=request_guard,
         )
     except (DocInspectorError, ValueError) as exc:
         yield (
@@ -2573,7 +2570,6 @@ def _gradio_demo_callback(
 def build_app(
     *,
     inspector: Inspector = inspect_document_detailed,
-    request_guard: RequestGuard | None = None,
 ) -> gr.Blocks:
     """Build the local-only civic service desk interface without launching it."""
 
@@ -2583,14 +2579,21 @@ def build_app(
         provider_name: ProviderName,
         cloud_consent: bool,
     ) -> Iterator[tuple[object, ...]]:
-        yield from inspection_update_stream(
+        for update in inspection_update_stream(
             file_path,
             schema_name,
             provider_name,
             cloud_consent,
             inspector=inspector,
-            request_guard=request_guard,
-        )
+        ):
+            for item in update:
+                if isinstance(item, dict) and "previews" in item:
+                    # Gradio's cleaner only knows files that passed through a
+                    # component, and most page images never do.
+                    app.upload_file_set.update(
+                        preview["path"] for preview in item["previews"].values()
+                    )
+            yield update
 
     def select_field_from_interface(
         view: dict[str, object] | None,
@@ -2928,8 +2931,16 @@ def launch() -> None:
     settings = load_settings()
     ensure_local_port_available(settings.gradio_server_port, settings.gradio_server_name)
     prepare_gradio_temp_root()
-    request_limiter = HourlyRequestLimiter(settings.public_max_requests_per_hour)
-    build_app(request_guard=request_limiter.check_and_record).launch(
+    request_limiter = HourlyRequestLimiter(
+        settings.public_max_requests_per_hour,
+        max_requests_per_day=settings.public_max_requests_per_day,
+    )
+    build_app(
+        inspector=partial(
+            inspect_document_detailed,
+            request_guard=request_limiter.check_and_record,
+        )
+    ).launch(
         server_name=settings.gradio_server_name,
         server_port=settings.gradio_server_port,
         share=False,

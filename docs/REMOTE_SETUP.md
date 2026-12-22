@@ -41,7 +41,8 @@ uv run python scripts/verify_release.py
   不在這份長期維護的操作指南重複版本限定數字。
 - CPU 容器排除 GPU extra、`.env`、原始資料與模型權重，並以非 root 使用者執行。
 - 上傳／匯出共用受管理 cache；analytics、monitoring、事件 API 與無界佇列未開放。
-- 公開容器的共用請求上限測試通過；本機預設不限，容器預設每小時 60 次。
+- 公開容器的共用請求上限測試通過；`.env.example` 設為不限，容器預設每小時 60 次、
+  每 24 小時 200 次。
 - `dist/` 產生 wheel 與 source distribution；`dist/` 不納入 Git。
 
 若 UI 或公開執行設定有變更，再用兩個 PowerShell 終端執行離線瀏覽器 gate：
@@ -66,7 +67,8 @@ wide／mobile／結果截圖會寫入被 Git 忽略的 `outputs/ui-audit/`，只
 
 公開映像只執行雲端 provider 模式，不安裝 `local-retrieval` extra，因此不會把
 CUDA、Torch 或 ColQwen2 權重放進免費 CPU 容器。原始文件只存在工作程序的暫存
-空間；上傳與匯出檔都放在 Gradio 管理的 cache，每 10 分鐘清理且關閉時再清空。
+空間；上傳檔、匯出檔與頁面預覽都放在 Gradio 管理的 cache。每 10 分鐘清理一次
+超過 10 分鐘的檔案，所以約 10–20 分鐘內清除，程式正常關閉時也會清空。
 介面要求使用者勾選雲端傳輸同意；analytics、monitoring 與事件 API 不公開，
 等待佇列最多 8 件。
 
@@ -207,8 +209,8 @@ Space 也是 Git repository，每次 push 後會自動重新建置與啟動：
   生命週期內。
 - 公開使用者的模型請求會消耗 Space 擁有者的 API key 配額；公開前必須設定
   供應商端硬性支出上限。
-- 映像預設以單一執行程序共用的滾動時窗限制每小時 60 次預檢；重啟後會重置，
-  不是 per-user 身分辨識或防禦邊界。
+- 映像預設以單一執行程序共用的滾動時窗限制每小時 60 次、每 24 小時 200 次預檢；
+  重啟後會重置，不是 per-user 身分辨識或防禦邊界。
 
 ## 4. 將 GitHub 已驗收版本同步到 Space
 
@@ -388,10 +390,14 @@ $page.Content -match '來源核驗'
 - `OPENAI_MODEL`
 - `MODEL_MAX_TOKENS=4096`
 - `PUBLIC_MAX_REQUESTS_PER_HOUR=60`
+- `PUBLIC_MAX_REQUESTS_PER_DAY=200`
 
-`PUBLIC_MAX_REQUESTS_PER_HOUR` 是單一執行程序共用的滾動時窗上限；設為 `0`
-代表關閉。它能減少意外連點和一般濫用，但重啟後會重置，也不是依使用者辨識
-的安全機制。供應商後台的硬性支出上限仍然必須保留。
+這兩個 `PUBLIC_MAX_REQUESTS_PER_*` 是單一執行程序共用的滾動時窗上限，分別計算
+最近 1 小時和 24 小時；設為 `0` 代表關閉該項。沒有設定或留空時，每日上限仍是
+200，每小時上限則是關閉；負數、非數字或超過 10000 時，程式不會啟動。文件通過
+格式、大小與頁數檢查後，在呼叫模型前才計一次，所以無法讀取的檔案不會用掉次數。
+它能減少意外連點和一般濫用，但重啟後會重置，也不是依使用者辨識的安全機制。
+供應商後台的硬性支出上限仍然必須保留。
 
 ## 6. Private 驗收後才公開
 
@@ -406,7 +412,8 @@ $page.Content -match '來源核驗'
 5. JSON／Excel 可下載，且沒有絕對路徑、raw API 回應或試算表公式注入。
 6. Space log 沒有文件內容、完整 API 回應、金鑰或個資。
 7. 暫時把 `PUBLIC_MAX_REQUESTS_PER_HOUR` 設為小值，確認超限時顯示稍後再試
-   且不呼叫模型；完成後恢復為 60。
+   且不呼叫模型；完成後恢復為 60。`PUBLIC_MAX_REQUESTS_PER_DAY` 也用同樣方式
+   確認，完成後恢復為 200。
 8. 供應商帳戶仍有硬性支出上限。
 
 ### 公開前最後確認

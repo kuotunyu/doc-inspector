@@ -232,8 +232,8 @@ uv run python scripts/verify_release.py
 
 - UI 必須先取得 cloud consent 才能把文件送往選定 provider。
 - `.env`、原始文件、benchmark、模型權重、輸出與 logs 均被排除；不保存 raw provider response。
-- 上傳與匯出檔由 Gradio cache 定期清理；Excel 停用公式與 URL 自動解析。
-- 容器以 UID `10001` non-root 執行並提供 healthcheck；程序內 rate limit 不取代 provider 硬性支出上限。
+- 上傳檔、匯出檔與頁面預覽由 Gradio cache 定期清理，約 10–20 分鐘內清除；Excel 停用公式與 URL 自動解析。
+- 容器以 UID `10001` non-root 執行並提供 healthcheck；程序內 rate limit 由所有訪客共用（容器預設每小時 60 次、每 24 小時 200 次），不取代 provider 硬性支出上限。
 
 ---
 

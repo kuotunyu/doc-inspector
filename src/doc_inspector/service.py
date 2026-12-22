@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -15,6 +16,8 @@ from doc_inspector.provenance import resolve_provenance
 from doc_inspector.rules import inspect_extraction
 from doc_inspector.schemas import InspectionBundle, SchemaRegistry
 from doc_inspector.types import ProviderName, SchemaName
+
+RequestGuard = Callable[[], None]
 
 
 class DocumentExtractor(Protocol):
@@ -47,6 +50,7 @@ def _inspect_document(
     *,
     settings: AppSettings | None = None,
     extractor: DocumentExtractor | None = None,
+    request_guard: RequestGuard | None = None,
 ) -> InspectionArtifacts:
     """Normalize, extract, validate, and package one document without persisting its contents."""
 
@@ -62,6 +66,9 @@ def _inspect_document(
         max_long_edge=active_settings.max_image_long_edge,
     )
     active_extractor = extractor or LangChainStructuredExtractor(active_settings)
+    # Files rejected above cost nothing, so only a real model call uses the budget.
+    if request_guard is not None:
+        request_guard()
     result = active_extractor.extract(normalized, schema, provider)
     provenance = resolve_provenance(
         result.parsed,
@@ -94,10 +101,12 @@ def inspect_document_detailed(
     path: Path,
     schema: SchemaName,
     provider: ProviderName,
+    *,
+    request_guard: RequestGuard | None = None,
 ) -> InspectionArtifacts:
     """Inspect one local document and keep its rendered pages for evidence preview."""
 
-    return _inspect_document(path, schema, provider)
+    return _inspect_document(path, schema, provider, request_guard=request_guard)
 
 
 def inspect_document(
