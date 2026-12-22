@@ -5,12 +5,20 @@ from pathlib import Path
 
 import pymupdf
 from PIL import Image
+import pytest
 
+import doc_inspector.service as service_module
 from doc_inspector.config import AppSettings
+from doc_inspector.errors import DocumentInputError, RequestLimitError
 from doc_inspector.ingest import NormalizedDocument
 from doc_inspector.providers import ExtractionResult
+from doc_inspector.rate_limit import HourlyRequestLimiter
 from doc_inspector.schemas import LocatedValue, Receipt, SubsidyApplication, TokenUsage
-from doc_inspector.service import _inspect_document, inspect_document
+from doc_inspector.service import (
+    _inspect_document,
+    inspect_document,
+    inspect_document_detailed,
+)
 from doc_inspector.types import ProviderName, SchemaName
 
 
@@ -116,3 +124,70 @@ def test_verified_pdf_quote_still_flags_misread_total(tmp_path: Path) -> None:
             check.rule_id == "amount.evidence_conflict" and check.level == "yellow"
             for check in bundle.review_report.checks
         ) is conflict
+
+
+def test_rejected_files_do_not_use_the_request_budget(tmp_path: Path) -> None:
+    valid = tmp_path / "valid.png"
+    Image.new("RGB", (64, 32), "white").save(valid)
+    rejected = {
+        "empty.png": b"",
+        "corrupt.png": b"x",
+        "corrupt.pdf": b"x",
+        "unsupported.txt": b"x",
+        "too-large.png": b"x" * 100_001,
+    }
+    for name, content in rejected.items():
+        (tmp_path / name).write_bytes(content)
+    with pymupdf.open() as pdf:
+        pdf.new_page(width=100, height=100)
+        pdf.new_page(width=100, height=100)
+        pdf.save(tmp_path / "too-many-pages.pdf")
+    settings = offline_settings().model_copy(
+        update={"max_file_bytes": 100_000, "max_pdf_pages": 1}
+    )
+    extractor = FakeExtractor(Receipt())
+    limiter = HourlyRequestLimiter(1)
+
+    def inspect(name: str) -> None:
+        _inspect_document(
+            tmp_path / name,
+            "receipt",
+            "gemini",
+            settings=settings,
+            extractor=extractor,
+            request_guard=limiter.check_and_record,
+        )
+
+    for name in (*rejected, "too-many-pages.pdf"):
+        with pytest.raises(DocumentInputError):
+            inspect(name)
+    assert extractor.received_document is None
+
+    inspect("valid.png")
+    assert extractor.received_document is not None
+
+    extractor.received_document = None
+    with pytest.raises(RequestLimitError, match="共用上限"):
+        inspect("valid.png")
+    assert extractor.received_document is None
+
+
+def test_detailed_service_checks_request_budget_before_calling_provider(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "valid.png"
+    Image.new("RGB", (64, 32), "white").save(path)
+    extractor = FakeExtractor(Receipt())
+    monkeypatch.setattr(service_module, "load_settings", offline_settings)
+    monkeypatch.setattr(
+        service_module, "LangChainStructuredExtractor", lambda _: extractor
+    )
+
+    def exhausted_guard() -> None:
+        raise RequestLimitError("公開測試版目前已達每小時 60 次的共用上限。")
+
+    with pytest.raises(RequestLimitError, match="共用上限"):
+        inspect_document_detailed(path, "receipt", "openai", request_guard=exhausted_guard)
+
+    assert extractor.received_document is None

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from doc_inspector.config import AppSettings
 from doc_inspector.errors import ConfigurationError
@@ -13,6 +14,7 @@ PROVIDER_ENV_NAMES = (
     "GEMINI_MODEL",
     "OPENAI_MODEL",
     "PUBLIC_MAX_REQUESTS_PER_HOUR",
+    "PUBLIC_MAX_REQUESTS_PER_DAY",
 )
 
 
@@ -78,3 +80,26 @@ def test_public_request_limit_defaults_off_and_loads_from_environment(
     monkeypatch.setenv("PUBLIC_MAX_REQUESTS_PER_HOUR", "60")
     settings = AppSettings(_env_file=None)
     assert settings.public_max_requests_per_hour == 60
+
+
+def test_public_daily_limit_is_on_unless_explicitly_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_provider_env(monkeypatch)
+    assert AppSettings(_env_file=None).public_max_requests_per_day == 200
+
+    for raw, expected in (("", 200), ("25", 25), ("0", 0)):
+        monkeypatch.setenv("PUBLIC_MAX_REQUESTS_PER_DAY", raw)
+        assert AppSettings(_env_file=None).public_max_requests_per_day == expected
+
+
+@pytest.mark.parametrize("raw", ["-1", "10001", "unlimited", " "])
+def test_invalid_public_daily_limit_stops_startup(
+    monkeypatch: pytest.MonkeyPatch,
+    raw: str,
+) -> None:
+    clear_provider_env(monkeypatch)
+    monkeypatch.setenv("PUBLIC_MAX_REQUESTS_PER_DAY", raw)
+
+    with pytest.raises(ValidationError):
+        AppSettings(_env_file=None)

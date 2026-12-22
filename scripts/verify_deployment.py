@@ -28,6 +28,7 @@ def main() -> int:
     assert "GRADIO_TEMP_DIR=/tmp/doc-inspector-gradio" in dockerfile
     assert "GRADIO_ANALYTICS_ENABLED=False" in dockerfile
     assert "PUBLIC_MAX_REQUESTS_PER_HOUR=60" in dockerfile
+    assert "PUBLIC_MAX_REQUESTS_PER_DAY=200" in dockerfile
     assert "USER appuser" in dockerfile
     assert 'api_visibility="private"' in ui_source
     assert "max_size=8" in ui_source

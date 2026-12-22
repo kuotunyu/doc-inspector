@@ -63,6 +63,13 @@ class AppSettings(BaseSettings):
         le=10000,
         validation_alias="PUBLIC_MAX_REQUESTS_PER_HOUR",
     )
+    # On by default: a missing or blank value must not remove the daily cap.
+    public_max_requests_per_day: int = Field(
+        default=200,
+        ge=0,
+        le=10000,
+        validation_alias="PUBLIC_MAX_REQUESTS_PER_DAY",
+    )
     colqwen_model: str = Field(
         default="vidore/colqwen2-v1.0-hf",
         validation_alias="COLQWEN_MODEL",
