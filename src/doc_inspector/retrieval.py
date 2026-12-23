@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+import os
 from time import perf_counter
 from typing import Any
 
 from PIL import Image
 import torch
+
+# transformers 5.25 起預設會從 Hub 下載 GPU kernel（可執行程式碼）。本專案用不到，
+# 並以 trust_remote_code=False 拒絕遠端程式碼，因此在載入模型前一併關閉。
+os.environ["USE_HUB_KERNELS"] = "NO"
 
 
 @dataclass(frozen=True, slots=True)

@@ -85,6 +85,8 @@ def test_single_device_retrieval_without_accelerate(tmp_path: Path) -> None:
         assert all(torch.isfinite(e).all() and e.device.type == "cpu" for e in text + image)
         assert next(retriever.model.parameters()).dtype == torch.bfloat16
         assert not retriever.model.training and retriever.load_seconds >= 0
+        from transformers.modeling_utils import _kernels_enabled
+        assert not _kernels_enabled(), "Hub kernels must stay disabled"
         assert not any(n == "accelerate" or n.startswith("accelerate.") for n in sys.modules)
         print("single-device text/image retrieval PASS without Accelerate")
         """
