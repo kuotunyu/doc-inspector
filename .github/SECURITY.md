@@ -43,6 +43,9 @@ Accelerate 的 checkpoint index 路徑問題
 這不表示上游漏洞已修補；此 adapter 不提供跨 GPU 分片或 CPU offload。
 載入明確指定 safetensors 並禁止 remote code，仍不可使用不可信 checkpoint。
 
+Transformers 5.25 起預設可從 Hub 下載 GPU kernel（可執行程式碼）；本專案在載入模型前設定
+`USE_HUB_KERNELS=NO` 關閉。
+
 GPU extra 不在 base 安裝、預設 CI 或公開 CPU 容器中。模型驗證應固定可信來源的完整
 revision、使用 safetensors 並禁止 remote code；這些措施不代表任意 checkpoint 都安全。
 安全升級的相容性 smoke 與固定 XFUND benchmark 分開保存；歷史 Torch 2.11.0+cu128
