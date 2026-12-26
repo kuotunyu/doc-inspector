@@ -143,6 +143,9 @@ def test_unknown_citizen_shaped_id_uses_checksum() -> None:
         ("新臺幣 3000 元", Decimal("3000")),
         ("(1,200.25)", Decimal("-1200.25")),
         ("＋５０", Decimal("50")),
+        ("（ ＮＴ＄　１，２００ 元 ）", Decimal("-1200")),
+        ("TWD - 1,200.50", Decimal("-1200.50")),
+        ("USD + 100", Decimal("100")),
     ],
 )
 def test_parse_amount_accepts_common_currency_formats(raw: str, expected: Decimal) -> None:
@@ -153,6 +156,31 @@ def test_parse_amount_accepts_common_currency_formats(raw: str, expected: Decima
 def test_parse_amount_rejects_ambiguous_values(raw: str) -> None:
     with pytest.raises(ValueError):
         parse_amount(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["(-1,200)", "(+1200)", "(NT$ -1,200 元)", "（＄ ＋ １２００）",
+     "100 200", "100\t200", "100\n200", "１００　２００", "100.0 5", "1,2 00"],
+)
+def test_parse_amount_rejects_conflicting_signs_and_split_digits(raw: str) -> None:
+    with pytest.raises(ValueError):
+        parse_amount(raw)
+
+
+@pytest.mark.parametrize("raw", ["(-105)", "10 5"])
+def test_ambiguous_total_cannot_pass_even_if_the_arithmetic_would_match(raw: str) -> None:
+    receipt = valid_receipt()
+    receipt.total = located(raw)
+
+    report = inspect_extraction(receipt)
+
+    assert report.overall_level == "red"
+    assert any(
+        check.rule_id == "amount.parse" and check.field_paths == ["total"] and check.level == "red"
+        for check in report.checks
+    )
+    assert next(c for c in report.checks if c.rule_id == "amount.receipt_total").level == "yellow"
 
 
 def test_subsidy_amounts_allow_one_cent_tolerance() -> None:
