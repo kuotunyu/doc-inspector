@@ -216,9 +216,13 @@ def parse_amount(value: str) -> Decimal:
         normalized = normalized[1:-1].strip()
     elif normalized.startswith("(") or normalized.endswith(")"):
         raise ValueError("金額括號不完整")
-    normalized = re.sub(r"\s+", "", normalized)
-    normalized = _CURRENCY_PREFIX.sub("", normalized, count=1)
-    normalized = _CURRENCY_SUFFIX.sub("", normalized, count=1)
+    # Allow space around the currency and sign, never join separate numbers.
+    normalized = _CURRENCY_PREFIX.sub("", normalized, count=1).lstrip()
+    normalized = _CURRENCY_SUFFIX.sub("", normalized, count=1).rstrip()
+    if normalized.startswith(("+", "-")):
+        if negative_parentheses:
+            raise ValueError("括號內的金額不得另加正負號")
+        normalized = normalized[0] + normalized[1:].lstrip()
     if not _AMOUNT_NUMBER.fullmatch(normalized):
         raise ValueError("金額格式無效")
     try:
