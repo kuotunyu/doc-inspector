@@ -24,7 +24,7 @@ _ROC_TEXT_DATE = re.compile(r"^民國\s*(\d{1,3})\s*年\s*(\d{1,2})\s*月\s*(\d{
 _ROC_SLASH_DATE = re.compile(r"^(\d{3})/(\d{1,2})/(\d{1,2})$")
 _CITIZEN_ID = re.compile(r"^[A-Z][12]\d{8}$")
 _AMOUNT_NUMBER = re.compile(r"^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$")
-_CURRENCY_PREFIX = re.compile(r"^(?:NT\$|TWD|USD|US\$|新臺幣|新台幣|[$€¥￥])", re.IGNORECASE)
+_CURRENCY_PREFIX = re.compile(r"^(?:NT\$|TWD|NTD|USD|US\$|EUR|新臺幣|新台幣|[$€¥￥])", re.IGNORECASE)
 _CURRENCY_SUFFIX = re.compile(r"(?:元|圓)$")
 
 _LETTER_CODES = {
@@ -217,7 +217,10 @@ def parse_amount(value: str) -> Decimal:
     elif normalized.startswith("(") or normalized.endswith(")"):
         raise ValueError("金額括號不完整")
     # Allow space around the currency and sign, never join separate numbers.
-    normalized = _CURRENCY_PREFIX.sub("", normalized, count=1).lstrip()
+    if _CURRENCY_PREFIX.match(normalized):
+        normalized = _CURRENCY_PREFIX.sub("", normalized, count=1).lstrip()
+    else:
+        normalized = re.sub(r"\s*(?:USD|EUR|NTD|TWD)$", "", normalized, flags=re.IGNORECASE)
     normalized = _CURRENCY_SUFFIX.sub("", normalized, count=1).rstrip()
     if normalized.startswith(("+", "-")):
         if negative_parentheses:
@@ -280,6 +283,34 @@ def _subsidy_amount_rules(extraction: SubsidyApplication) -> list[RuleResult]:
     return checks
 
 
+_CURRENCY_ALIASES = {
+    "TWD": ("NT$", "TWD", "NTD", "新臺幣", "新台幣", "台幣", "臺幣"),
+    "USD": ("US$", "USD", "美元", "美金"),
+    "EUR": ("€", "EUR", "歐元"),
+    "JPY": ("JPY", "日圓", "日元", "日幣"),
+    "CNY": ("CNY", "RMB", "人民幣"),
+    "HKD": ("HKD", "港幣", "港元", "HK$"),
+}
+_CURRENCY_CODES = {alias: code for code, aliases in _CURRENCY_ALIASES.items() for alias in aliases}
+_CURRENCY_TOKEN = re.compile(
+    r"(?<![A-Z])(?:" + "|".join(map(re.escape, _CURRENCY_CODES)) + r")(?![A-Z])"
+)
+
+
+def _currency(value: str, *, header: bool = False) -> str | None:
+    """Bind explicit markers to amounts. Do not infer a currency from conversion notes."""
+    text = _normalized_text(value).strip().upper()
+    if header:
+        return _CURRENCY_CODES.get(text)
+    markers = {
+        _CURRENCY_CODES[m.group()]
+        for m in _CURRENCY_TOKEN.finditer(text)
+        if re.match(r"[ \t]*\)?[ \t]*:?[ \t]*[+-]?[ \t]*\d", text[m.end():])
+        or re.search(r"\d[ \t]*$", text[:m.start()])
+    }
+    return next(iter(markers)) if len(markers) == 1 else None
+
+
 def _receipt_amount_rules(extraction: Receipt) -> list[RuleResult]:
     checks: list[RuleResult] = []
     line_totals: list[Decimal] = []
@@ -339,6 +370,27 @@ def run_amount_rules(extraction: DocumentExtraction) -> list[RuleResult]:
             ("total", extraction.total, r"總計|合計|總額|(?i:(?:grand[ \t]+)?total)(?=[: \t])"),
         ]
 
+    currencies: dict[str, str] = {}
+    amounts: dict[str, LocatedValue] = {}
+    if isinstance(extraction, Receipt):
+        header = _currency(extraction.currency.value or "", header=True)
+        if header:
+            currencies["currency"] = header
+        for name in ("subtotal", "total", "tax", "discount", "fees"):
+            amounts[name] = getattr(extraction, name)
+        for index, item in enumerate(extraction.line_items):
+            amounts[f"line_items.{index}.unit_price"] = item.unit_price
+            amounts[f"line_items.{index}.line_total"] = item.line_total
+    else:
+        amounts["requested_amount"] = extraction.requested_amount
+        amounts["declared_total"] = extraction.declared_total
+        for index, line in enumerate(extraction.line_items):
+            amounts[f"line_items.{index}.amount"] = line.amount
+    for path, field in amounts.items():
+        for suffix, raw in (("", field.value), (".evidence_text", field.evidence_text)):
+            if marker := _currency(raw or ""):
+                currencies[path + suffix] = marker
+
     # An exact location only establishes where the quote appeared.
     for path, field, labels in totals:
         if not field.value or not field.evidence_text:
@@ -357,6 +409,12 @@ def run_amount_rules(extraction: DocumentExtraction) -> list[RuleResult]:
                 "amount.evidence_conflict", "yellow",
                 f"{path} 的金額與所引原文不一致，請人工核對原始文件。", path,
             ))
+    if len(set(currencies.values())) > 1:
+        checks.append(_result(
+            "amount.currency_conflict", "yellow",
+            "明示幣別不一致，請人工核對品項、金額及引用原文。",
+            *currencies, observed=", ".join(f"{path}={code}" for path, code in currencies.items()),
+        ))
     return checks
 
 

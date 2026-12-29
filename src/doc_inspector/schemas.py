@@ -10,7 +10,7 @@ from doc_inspector.errors import ConfigurationError
 from doc_inspector.types import ProviderName, SchemaName
 
 SCHEMA_VERSION = "1.1.0"
-RULES_VERSION = "1.0.0"
+RULES_VERSION = "1.1.0"
 PROVENANCE_VERSION = "1.0.0"
 
 BBOX_SCALE = 1000.0

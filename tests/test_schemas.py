@@ -54,4 +54,4 @@ def test_inspection_bundle_uses_discriminated_extraction() -> None:
     dumped = bundle.model_dump()
     assert dumped["extraction"]["schema_name"] == "subsidy_application"
     assert dumped["review_report"]["status"] == "completed"
-    assert dumped["rules_version"] == "1.0.0"
+    assert dumped["rules_version"] == "1.1.0"

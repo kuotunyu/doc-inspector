@@ -239,3 +239,71 @@ def test_aggregate_review_uses_strictest_level() -> None:
 def test_complete_valid_presets_are_green() -> None:
     assert inspect_extraction(valid_subsidy()).overall_level == "green"
     assert inspect_extraction(valid_receipt()).overall_level == "green"
+
+
+@pytest.mark.parametrize("amount,quote,conflict", [
+    ("NT$105", "Total: USD 105", True),
+    ("US$105", "Total: USD 105", True),
+    ("105", "Total: ＵＳＤ 105", True),
+    ("105", "Total: NT$105", False),
+    ("$105", "Total: $105", False),
+])
+def test_receipt_explicit_currency_conflict(amount: str, quote: str, conflict: bool) -> None:
+    receipt = valid_receipt()
+    receipt.currency = located("TWD")
+    receipt.total = LocatedValue(value=amount, page_number=1, evidence_text=quote)
+    report = inspect_extraction(receipt)
+    assert report.overall_level == ("yellow" if conflict else "green")
+    assert any(c.rule_id == "amount.currency_conflict" for c in report.checks) == conflict
+
+
+def test_receipt_mixed_line_currencies_without_header() -> None:
+    receipt = valid_receipt()
+    receipt.line_items[0].unit_price = located("USD 50")
+    receipt.subtotal = located("NT$100")
+    assert inspect_extraction(receipt).overall_level == "yellow"
+
+
+@pytest.mark.parametrize("quote", ["Total: 105 USD", "Total (USD): 105", "總金額：美元105"])
+def test_currency_is_checked_even_if_quote_is_not_a_plain_amount(quote: str) -> None:
+    receipt = valid_receipt()
+    receipt.currency = located("NTD")
+    receipt.total.evidence_text = quote
+    assert inspect_extraction(receipt).overall_level == "yellow"
+
+
+def test_currency_checks_items_and_subsidy_amounts() -> None:
+    receipt = valid_receipt()
+    receipt.currency = located("台幣")
+    receipt.line_items[0].line_total.evidence_text = "USD 100"
+    assert inspect_extraction(receipt).overall_level == "yellow"
+    subsidy = valid_subsidy()
+    subsidy.declared_total = located("US$3000")
+    assert inspect_extraction(subsidy).overall_level == "yellow"
+
+
+def test_currency_ignores_descriptions_and_conversion_notes() -> None:
+    receipt = valid_receipt()
+    receipt.currency = located("新台幣")
+    receipt.total.evidence_text = "Total: NT$105 (USD 3.40)"
+    receipt.fees.evidence_text = "美金兌換手續費 0"
+    assert inspect_extraction(receipt).overall_level == "green"
+
+
+@pytest.mark.parametrize("currency,amount", [("EUR", "EUR 50"), ("USD", "50 USD"), ("台幣", "NTD 50")])
+def test_consistent_currency_notation(currency: str, amount: str) -> None:
+    receipt = valid_receipt()
+    receipt.currency = located(currency)
+    receipt.line_items[0].unit_price = located(amount)
+    assert inspect_extraction(receipt).overall_level == "green"
+
+
+def test_currency_manual_flag_preserves_parse_error() -> None:
+    receipt = valid_receipt()
+    receipt.currency = located("JPY")
+    receipt.tax.evidence_text = "USD 5"
+    receipt.total = located("1 05")
+    report = inspect_extraction(receipt)
+    assert report.overall_level == "red"
+    conflict = next(c for c in report.checks if c.rule_id == "amount.currency_conflict")
+    assert "tax.evidence_text=USD" in (conflict.observed or "")
