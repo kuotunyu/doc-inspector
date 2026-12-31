@@ -1,7 +1,7 @@
 {
   "benchmark_name": "decision-layer-regression",
   "benchmark_version": "1.0.0",
-  "rules_version": "1.0.0",
+  "rules_version": "1.1.0",
   "scope": "固定 synthetic extraction 的必填、日期、身分證件與金額規則；不評估 OCR、VLM、版面辨識或雲端模型。",
   "oracle_method": "由人工依公開規則契約逐案定義預期燈號與 issue signature；預期值不從目前規則引擎輸出自動產生。",
   "uses_network": false,
